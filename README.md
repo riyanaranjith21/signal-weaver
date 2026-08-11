@@ -1,4 +1,13 @@
+# Signal Weaver 
+
+Signal Weaver is an autonomous signal intelligence platform designed to continuously monitor security and tech threat feeds, retain short-term and long-term memory records, evaluate observations using an automated decision engine, and publish actionable threat intelligence.
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+##  Features
+
+- **Autonomous Agent Memory Store**: Ingest threat signals from live feeds or manual inputs with structured memory logging (`RECEIVED`, `PUBLISHED`, `REJECTED`).
+-  **Autonomous Decision Loop**: Automated evaluation process that scores, filters, and formats raw observations into actionable intelligence.
+-  **Published Intelligence Feed**: Real-time display of processed threat posts complete with confidence scores, editorial rationales, and tags.
+-  **Live System Metrics**: Instant visual indicators tracking active agent status, memory size, total published posts, and rejected noise.
 
 ## Getting Started
 

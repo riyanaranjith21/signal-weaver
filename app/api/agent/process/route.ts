@@ -1,3 +1,4 @@
+// Signal Weaver process route - agentId only
 export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";

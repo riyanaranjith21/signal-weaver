@@ -1,14 +1,13 @@
-export const dynamic = 'force-dynamic';
+export const dynamic = "force-dynamic";
+
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/app/lib/prisma";
-import { runAutonomousCycle } from "@/app/lib/autonomousAgent";
 
 const PUBLISH_INTERVAL_MS = 5 * 60 * 1000;
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-
     const agentId = searchParams.get("agentId");
 
     if (!agentId) {
@@ -16,9 +15,7 @@ export async function GET(request: NextRequest) {
         {
           error: "agentId is required",
         },
-        {
-          status: 400,
-        }
+        { status: 400 }
       );
     }
 
@@ -33,39 +30,20 @@ export async function GET(request: NextRequest) {
         {
           error: "Agent not found in database",
         },
-        {
-          status: 404,
-        }
+        { status: 404 }
       );
     }
 
     /*
-     * The evaluator only needs to call GET /feed.
+     * IMPORTANT:
+     * GET /feed is now READ-ONLY.
      *
-     * If enough time has passed since the previous publication,
-     * the agent independently discovers, scores and publishes
-     * another candidate.
+     * It does NOT run the autonomous decision cycle.
+     * Publishing should only happen through POST /process.
+     *
+     * This prevents refreshing the dashboard from creating
+     * additional published signals.
      */
-    const latestPost = await prisma.post.findFirst({
-      where: {
-        agentId,
-      },
-      orderBy: {
-        createdAt: "desc",
-      },
-    });
-
-    const shouldRunCycle =
-      !latestPost ||
-      Date.now() -
-        latestPost.createdAt.getTime() >=
-        PUBLISH_INTERVAL_MS;
-
-    let published = false;
-
-    if (shouldRunCycle) {
-      published = await runAutonomousCycle(agentId);
-    }
 
     const posts = await prisma.post.findMany({
       where: {
@@ -105,12 +83,24 @@ export async function GET(request: NextRequest) {
       };
     });
 
+    const latestPost = posts[0] ?? null;
+
     return NextResponse.json({
       posts: formattedPosts,
+
       autonomous: {
-        cycleChecked: shouldRunCycle,
-        published,
+        cycleChecked: false,
+        published: false,
+
+        /*
+         * This value is informational only.
+         * /feed never publishes.
+         */
         nextCheckAfterMs: PUBLISH_INTERVAL_MS,
+
+        latestPublication: latestPost
+          ? latestPost.createdAt.toISOString()
+          : null,
       },
     });
   } catch (error) {
@@ -123,9 +113,7 @@ export async function GET(request: NextRequest) {
       {
         error: "Failed to retrieve feed",
       },
-      {
-        status: 500,
-      }
+      { status: 500 }
     );
   }
 }
@@ -141,9 +129,7 @@ export async function POST(request: NextRequest) {
         {
           error: "agentId is required",
         },
-        {
-          status: 400,
-        }
+        { status: 400 }
       );
     }
 
@@ -155,9 +141,7 @@ export async function POST(request: NextRequest) {
         {
           error: "signal is required",
         },
-        {
-          status: 400,
-        }
+        { status: 400 }
       );
     }
 
@@ -172,9 +156,7 @@ export async function POST(request: NextRequest) {
         {
           error: "Agent not found in database",
         },
-        {
-          status: 404,
-        }
+        { status: 404 }
       );
     }
 
@@ -209,9 +191,7 @@ export async function POST(request: NextRequest) {
         error: "Failed to feed signal",
         details: error?.message,
       },
-      {
-        status: 500,
-      }
+      { status: 500 }
     );
   }
 }

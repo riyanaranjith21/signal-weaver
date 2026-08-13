@@ -5,15 +5,15 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
 model Agent {
   id        String   @id
   name      String
   domain    String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-
-  posts     Post[]
   memories  Memory[]
+  posts     Post[]
 }
 
 model Post {
@@ -23,7 +23,6 @@ model Post {
   rationale String
   sources   String
   createdAt DateTime @default(now())
-
   agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
 }
 
@@ -34,6 +33,5 @@ model Memory {
   decision  String
   reason    String
   createdAt DateTime @default(now())
-
   agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
 }

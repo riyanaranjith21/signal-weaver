@@ -1,24 +1,15 @@
-// Signal Weaver process route - agentId only
+// Signal Weaver autonomous decision loop
 export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/app/lib/prisma";
+import { runAutonomousCycle } from "@/app/lib/autonomousAgent";
 
-/*
- * GET /api/agent/feed
- *
- * Read-only endpoint.
- * It retrieves the agent's published posts but DOES NOT
- * automatically run the autonomous decision cycle.
- *
- * Publishing is handled explicitly by:
- * POST /api/agent/process
- */
-export async function GET(request: NextRequest) {
+export async function POST(request: NextRequest) {
   try {
-    const { searchParams } = new URL(request.url);
+    const body = await request.json();
 
-    const agentId = searchParams.get("agentId");
+    const { agentId } = body;
 
     if (!agentId) {
       return NextResponse.json(
@@ -48,10 +39,29 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // IMPORTANT:
-    // GET /feed only reads existing posts.
-    // It must NOT call runAutonomousCycle().
-    const posts = await prisma.post.findMany({
+    /*
+     * Execute the autonomous decision cycle.
+     *
+     * The cycle:
+     * 1. Reads agent memory
+     * 2. Discovers live technology signals
+     * 3. Scores candidates
+     * 4. Rejects duplicates / low-score candidates
+     * 5. Publishes the strongest qualifying signal
+     */
+    const published = await runAutonomousCycle(agentId);
+
+    const memories = await prisma.memory.findMany({
+      where: {
+        agentId,
+      },
+      orderBy: {
+        createdAt: "desc",
+      },
+      take: 30,
+    });
+
+    const latestPost = await prisma.post.findFirst({
       where: {
         agentId,
       },
@@ -60,141 +70,40 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    const formattedPosts = posts.map((post) => {
-      let sources: string[] = [];
-
-      try {
-        const parsed = JSON.parse(post.sources);
-
-        if (Array.isArray(parsed)) {
-          sources = parsed.map((source) =>
-            typeof source === "string"
-              ? source
-                  .replace(/^\[/, "")
-                  .replace(/\]\([^)]*\)$/, "")
-                  .trim()
-              : String(source)
-          );
-        }
-      } catch {
-        sources = [];
-      }
-
-      return {
-        id: post.id,
-        createdAt: post.createdAt.toISOString(),
-        text: post.text,
-        rationale: post.rationale,
-        sources,
-      };
-    });
-
     return NextResponse.json({
-      posts: formattedPosts,
-
-      autonomous: {
-        cycleChecked: false,
-        published: false,
-      },
-    });
-  } catch (error) {
-    console.error(
-      "[Signal Weaver] Feed retrieval error:",
-      error
-    );
-
-    return NextResponse.json(
-      {
-        error: "Failed to retrieve feed",
-      },
-      {
-        status: 500,
-      }
-    );
-  }
-}
-
-/*
- * POST /api/agent/feed
- *
- * Manually ingest a signal into agent memory.
- */
-export async function POST(request: NextRequest) {
-  try {
-    const body = await request.json();
-
-    const { agentId, signal } = body;
-
-    if (!agentId) {
-      return NextResponse.json(
-        {
-          error: "agentId is required",
-        },
-        {
-          status: 400,
-        }
-      );
-    }
-
-    if (
-      typeof signal !== "string" ||
-      !signal.trim()
-    ) {
-      return NextResponse.json(
-        {
-          error: "signal is required",
-        },
-        {
-          status: 400,
-        }
-      );
-    }
-
-    const agent = await prisma.agent.findUnique({
-      where: {
-        id: agentId,
-      },
-    });
-
-    if (!agent) {
-      return NextResponse.json(
-        {
-          error: "Agent not found in database",
-        },
-        {
-          status: 404,
-        }
-      );
-    }
-
-    const memory = await prisma.memory.create({
-      data: {
-        agentId,
-        topic: signal.trim(),
-        decision: "received",
-        reason:
-          "Signal manually ingested through the Signal Weaver dashboard.",
-      },
-    });
-
-    return NextResponse.json({
-      success: true,
-      memory: {
-        id: memory.id,
-        topic: memory.topic,
-        decision: memory.decision,
-        createdAt: memory.createdAt.toISOString(),
-      },
+      agentId,
+      status: "active",
+      memoryCount: memories.length,
+      memorySummary: memories.map(
+        (memory) => memory.topic
+      ),
+      published,
+      latestPost: latestPost
+        ? {
+            id: latestPost.id,
+            createdAt:
+              latestPost.createdAt.toISOString(),
+            text: latestPost.text,
+            rationale: latestPost.rationale,
+            sources: (() => {
+              try {
+                return JSON.parse(latestPost.sources);
+              } catch {
+                return [];
+              }
+            })(),
+          }
+        : null,
     });
   } catch (error: any) {
     console.error(
-      "[Signal Weaver] Signal ingestion error:",
+      "[Signal Weaver] Agent processing error:",
       error
     );
 
     return NextResponse.json(
       {
-        error: "Failed to feed signal",
+        error: "Failed to process agent action",
         details: error?.message,
       },
       {
